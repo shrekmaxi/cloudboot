@@ -23,9 +23,14 @@ def require(ok, message):
 
 
 def github(path):
-    # This repository is public. No GitHub or Google credential is needed here.
+    # Local public reads can be anonymous. CI uses its automatic read-only token
+    # to avoid the shared runner IP's anonymous API rate limit.
+    headers = {'User-Agent': 'task20-gate-review', 'Accept': 'application/vnd.github+json'}
+    token = os.environ.get('TASK20_GITHUB_TOKEN')
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
     request = urllib.request.Request('https://api.github.com/repos/' + REPOSITORY + path,
-                                    headers={'User-Agent': 'task20-gate-review', 'Accept': 'application/vnd.github+json'})
+                                    headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 
@@ -74,7 +79,7 @@ def apply(source, output):
     spec.loader.exec_module(preview)
     env = os.environ.copy()
     for key in list(env):
-        if key.startswith(('TF_CLI_ARGS', 'CLOUDSDK_', 'GOOGLE_')) or key in ('TF_DATA_DIR', 'TF_WORKSPACE', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL'):
+        if key.startswith(('TF_CLI_ARGS', 'CLOUDSDK_', 'GOOGLE_')) or key in ('TF_DATA_DIR', 'TF_WORKSPACE', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'TASK20_GITHUB_TOKEN', 'GITHUB_TOKEN'):
             env.pop(key)
     env.update(GOOGLE_OAUTH_ACCESS_TOKEN=token, TF_IN_AUTOMATION='true', TF_LOG='OFF', TF_LOG_CORE='OFF', TF_LOG_PROVIDER='OFF')
     with tempfile.TemporaryDirectory(prefix='task20-approved-') as temporary:

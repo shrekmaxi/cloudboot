@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: task20-delivery
   cancel-in-progress: false
@@ -22,6 +23,8 @@ jobs:
           terraform_version: 1.17.3
           terraform_wrapper: false
       - name: Fail closed unless actual GitHub protection rules match
+        env:
+          TASK20_GITHUB_TOKEN: ${{ github.token }}
         run: python -I ci/task20_apply.py gate --output "$RUNNER_TEMP/task20-review"
       - name: Credential-free review preview
         env:
@@ -48,6 +51,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
       TASK20_PROVIDER: projects/940185739929/locations/global/workloadIdentityPools/devops-task20/providers/github-apply
@@ -61,6 +65,8 @@ jobs:
           terraform_version: 1.17.3
           terraform_wrapper: false
       - name: Recheck effective gate before authentication
+        env:
+          TASK20_GITHUB_TOKEN: ${{ github.token }}
         run: python -I ci/task20_apply.py gate --output "$RUNNER_TEMP/task20-approved"
       - name: Authenticate approved environment with direct WIF
         id: auth
@@ -73,6 +79,7 @@ jobs:
           export_environment_variables: false
       - name: Audit fresh real plan, apply saved plan and verify object
         env:
+          TASK20_GITHUB_TOKEN: ${{ github.token }}
           GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.auth_token }}
         run: python -I ci/task20_apply.py apply --output "$RUNNER_TEMP/task20-approved"
       - name: Save sanitized delivery evidence
