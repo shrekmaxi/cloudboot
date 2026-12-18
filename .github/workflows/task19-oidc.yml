@@ -1,0 +1,40 @@
+name: Task19 keyless authentication
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: task19-oidc-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TASK19_ALLOWED_REF: ${{ vars.TASK19_ALLOWED_REF }}
+      TASK19_PROVIDER: projects/940185739929/locations/global/workloadIdentityPools/devops-task19/providers/github
+      TASK19_RESOURCE: projects/abstract-lane-453912-q1/locations/us-west1/repositories/devops-lab
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, resolved 2026-12-18
+        with:
+          persist-credentials: false
+      - name: Check configured test context
+        run: python -I ci/task19_probe.py context
+      - name: Authenticate authorized branch with direct WIF
+        if: github.ref == env.TASK19_ALLOWED_REF
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: abstract-lane-453912-q1
+          workload_identity_provider: ${{ env.TASK19_PROVIDER }}
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Read repository through authorized federated identity
+        if: github.ref == env.TASK19_ALLOWED_REF
+        env:
+          TASK19_TOKEN: ${{ steps.auth.outputs.auth_token }}
+        run: python -I ci/task19_probe.py read
+      - name: Prove disallowed branch is rejected by Google STS
+        if: github.ref != env.TASK19_ALLOWED_REF
+        run: python -I ci/task19_probe.py deny
