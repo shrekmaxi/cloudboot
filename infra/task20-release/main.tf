@@ -1,3 +1,4 @@
+# Task20 PR formatting exercise.
 variable "bucket_name" {
   type = string
   validation {
@@ -20,7 +21,7 @@ variable "plan_only" {
 }
 
 resource "google_storage_bucket_object" "release" {
-  bucket       = var.bucket_name
+  bucket=var.bucket_name
   name         = "releases/task20/release.json"
   content_type = "application/json"
   content = jsonencode({
