@@ -1,0 +1,89 @@
+name: Task20 approved Terraform delivery
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: task20-delivery
+  cancel-in-progress: false
+jobs:
+  review:
+    name: Check native gate and prepare review plan
+    if: github.repository == 'shrekmaxi/cloudboot' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Fail closed unless actual GitHub protection rules match
+        run: python -I ci/task20_apply.py gate --output "$RUNNER_TEMP/task20-review"
+      - name: Credential-free review preview
+        env:
+          TASK20_COMMIT: ${{ github.sha }}
+        run: python -I ci/task20_plan.py --bucket devops-task20-940185739929-4771dbbf --commit "$TASK20_COMMIT" --output "$RUNNER_TEMP/task20-review"
+      - name: Publish review plan
+        run: |
+          printf '### Review before approving Task20\nSynthetic one-object preview. Apply independently plans against its dedicated state.\n```text\n' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/task20-review/plan.txt" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: task20-review-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/task20-review/gate-result.json
+            ${{ runner.temp }}/task20-review/plan.txt
+            ${{ runner.temp }}/task20-review/summary.json
+  apply:
+    name: Approve then deliver synthetic object
+    needs: review
+    environment: task20-apply
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TASK20_PROVIDER: projects/940185739929/locations/global/workloadIdentityPools/devops-task20/providers/github-apply
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Recheck effective gate before authentication
+        run: python -I ci/task20_apply.py gate --output "$RUNNER_TEMP/task20-approved"
+      - name: Authenticate approved environment with direct WIF
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: abstract-lane-453912-q1
+          workload_identity_provider: ${{ env.TASK20_PROVIDER }}
+          audience: ${{ env.TASK20_PROVIDER }}
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Audit fresh real plan, apply saved plan and verify object
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.auth_token }}
+        run: python -I ci/task20_apply.py apply --output "$RUNNER_TEMP/task20-approved"
+      - name: Save sanitized delivery evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: task20-approved-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/task20-approved/gate-result.json
+            ${{ runner.temp }}/task20-approved/approved-plan.txt
+            ${{ runner.temp }}/task20-approved/apply.txt
+            ${{ runner.temp }}/task20-approved/unchanged-plan.txt
+            ${{ runner.temp }}/task20-approved/apply-result.json

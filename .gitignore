@@ -1,0 +1,7 @@
+# Task20 local credentials, state and temporary plans
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+gha-creds-*.json
+.task20/

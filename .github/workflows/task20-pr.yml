@@ -1,0 +1,48 @@
+name: Task20 Terraform PR checks
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - infra/task20-release/**
+      - ci/task20_*.py
+      - .github/workflows/task20-*.yml
+permissions:
+  contents: read
+concurrency:
+  group: task20-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    name: Format, validate and speculative plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TASK20_COMMIT: ${{ github.event.pull_request.head.sha }}
+      TASK20_BUCKET: devops-task20-940185739929-4771dbbf
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Format, validate and plan without cloud credentials
+        run: python -I ci/task20_plan.py --bucket "$TASK20_BUCKET" --commit "$TASK20_COMMIT" --output "$RUNNER_TEMP/task20-preview"
+      - name: Publish readable speculative plan in job summary
+        run: |
+          printf '### Task20 speculative empty-state preview\nNo live refresh or cloud credentials. A protected apply uses a fresh real plan.\n```text\n' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/task20-preview/plan.txt" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Save sanitized review evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: task20-pr-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/task20-preview/format.txt
+            ${{ runner.temp }}/task20-preview/validate.json
+            ${{ runner.temp }}/task20-preview/plan.txt
+            ${{ runner.temp }}/task20-preview/summary.json
